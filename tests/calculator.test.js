@@ -33,3 +33,11 @@ test('divide refuse la division par zéro', () => {
 test('formatResult formate le résultat', () => {
   assert.equal(formatResult('2 + 3', add(2, 3)), '2 + 3 = 5');
 });
+
+
+
+test('modulo donne le rest', () => {
+  assert.equal(divide(8, 2), 0);
+});
+
+
