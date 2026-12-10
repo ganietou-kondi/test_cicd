@@ -41,3 +41,7 @@ test('modulo donne le rest', () => {
 });
 
 
+
+test('formatResult formate le résultat teste ', () => {
+  assert.equal(formatResult('3 + 3', add(3, 3)), '3 + 3 = 6');
+});
