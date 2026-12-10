@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { add, subtract, multiply, divide } = require('../src/calculator');
+const { add, subtract, multiply, divide, modulo } = require('../src/calculator');
 const { formatResult } = require('../src');
 
 test('add additionne deux nombres', () => {
@@ -37,7 +37,7 @@ test('formatResult formate le résultat', () => {
 
 
 test('modulo donne le rest', () => {
-  assert.equal(divide(8, 2), 0);
+  assert.equal(modulo(8, 2), 0);
 });
 
 
