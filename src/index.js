@@ -17,7 +17,7 @@ if (require.main === module) {
   console.log(formatResult('10 - 4', subtract(10, 4)));
   console.log(formatResult('6 * 7', multiply(6, 7)));
   console.log(formatResult('8 / 2', divide(8, 2)));
-  console.log(formatResult('8 / 2', modulo(8, 2)));
+  console.log(formatResult('8 % 2', modulo(8, 2)));
 }
 
 module.exports = { add, subtract, multiply, divide, modulo, formatResult };
