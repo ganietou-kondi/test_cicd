@@ -1,0 +1,137 @@
+# Généré par cicd-setup : livraison (CD) puis déploiement.
+# verify -> package (archive + release) -> deploy-staging -> deploy-production
+# Retour arrière : lancer ce workflow à la main (workflow_dispatch) avec un tag ou un SHA dans "ref".
+name: CD
+on:
+  push:
+    branches:
+      - "main"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Tag ou SHA à (re)déployer (retour arrière)"
+        required: false
+        default: ""
+permissions:
+  contents: write
+  packages: write
+  deployments: write
+concurrency:
+  group: cd-deploy
+  cancel-in-progress: false
+jobs:
+  verify:
+    name: Tests avant livraison
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: npm test
+
+  package:
+    name: Livraison (archive + release)
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
+      - name: Construire l'archive livrable
+        id: build
+        run: |
+          tag="v$(date -u +%Y.%m.%d)-${{ github.run_number }}"
+          name="${GITHUB_REPOSITORY#*/}"
+          mkdir -p dist
+          git archive --format=tar.gz --prefix="$name-$tag/" -o "dist/$name-$tag.tar.gz" HEAD
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: livrable
+          path: dist/*.tar.gz
+      - name: Publier la release GitHub (pas lors d'un retour arrière)
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.build.outputs.tag }}" dist/*.tar.gz \
+            --target "$GITHUB_SHA" --title "${{ steps.build.outputs.tag }}" --generate-notes
+
+  deploy-staging:
+    name: Déploiement staging
+    needs: package
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Publier l'image Docker sur GHCR
+        if: hashFiles('Dockerfile') != ''
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker build --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:staging" .
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:staging"
+      - name: Script de déploiement du projet (si .github/deploy.sh existe)
+        if: hashFiles('.github/deploy.sh') != ''
+        env:
+          DEPLOY_ENV: staging
+          DEPLOY_REF: ${{ inputs.ref || github.sha }}
+        run: bash .github/deploy.sh
+      - name: Aucune cible de déploiement configurée
+        if: hashFiles('Dockerfile') == '' && hashFiles('.github/deploy.sh') == ''
+        run: |
+          echo "::notice::Aucune cible de déploiement. Ajoutez un Dockerfile (image publiée sur GHCR) ou un script .github/deploy.sh (SSH, cloud...)."
+      - name: Résumé
+        run: |
+          {
+            echo "### Déploiement staging"
+            echo "- Commit : ${{ inputs.ref || github.sha }}"
+            echo "- Environnement : staging"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+
+  deploy-production:
+    name: Déploiement production
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - name: Publier l'image Docker sur GHCR
+        if: hashFiles('Dockerfile') != ''
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker build --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" -t "$IMAGE:${{ github.sha }}" -t "$IMAGE:production" .
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:production"
+      - name: Script de déploiement du projet (si .github/deploy.sh existe)
+        if: hashFiles('.github/deploy.sh') != ''
+        env:
+          DEPLOY_ENV: production
+          DEPLOY_REF: ${{ inputs.ref || github.sha }}
+        run: bash .github/deploy.sh
+      - name: Aucune cible de déploiement configurée
+        if: hashFiles('Dockerfile') == '' && hashFiles('.github/deploy.sh') == ''
+        run: |
+          echo "::notice::Aucune cible de déploiement. Ajoutez un Dockerfile (image publiée sur GHCR) ou un script .github/deploy.sh (SSH, cloud...)."
+      - name: Résumé
+        run: |
+          {
+            echo "### Déploiement production"
+            echo "- Commit : ${{ inputs.ref || github.sha }}"
+            echo "- Environnement : production"
+          } >> "$GITHUB_STEP_SUMMARY"
+
